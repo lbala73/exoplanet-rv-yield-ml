@@ -1,0 +1,23 @@
+{
+  "source": "csv",
+  "population": "data/ng75.csv",
+  "snapshot_age_yr": null,
+  "min_mass_mearth": 1.0,
+  "max_mass_mjup": 13.0,
+  "max_baseline_days": 3650.0,
+  "n_population_planets": 6579,
+  "n_samples": 20000,
+  "seed": 42,
+  "n_jobs": -1,
+  "fap_threshold": 0.001,
+  "period_tol": 0.1,
+  "periodogram_engine": "astropy.timeseries.LombScargle",
+  "sim_wall_seconds": 208.05336160003208,
+  "total_wall_seconds": 208.6095631000353,
+  "ms_per_trial": 10.402668080001604,
+  "overall_thesis_yield_pct": 18.360000000000003,
+  "overall_sim_yield_pct": 4.65,
+  "snowline_fraction_pct": 15.065000000000001,
+  "snowline_thesis_yield_pct": 2.0245602389644874,
+  "snowline_sim_yield_pct": 0.033189512114171926
+}

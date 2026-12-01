@@ -8,28 +8,30 @@ simulations and exoplanet yield predictions" (Luis Antonio Bala, KU Leuven, 2024
 Replaces the thesis's hard K > 1 m/s detectability cut with a physically
 constrained Keplerian radial-velocity injection-recovery forward model using:
   1. Solar-mass NGPPS populations from DACE (NG73-NG76; Emsenhuber et al. 2021)
-     via local CSV export, dace-query API, or a calibrated synthetic fallback.
+     via local CSV export, dace-query API, or a heuristic synthetic fallback.
   2. Full two-body Keplerian RV time series (Thesis Eq. 2.9-2.12; Beauge et al. 2008).
   3. MARVEL photon-noise scaling (Thesis Eq. 4.9; De Ridder et al. 2020; Raskin et al. 2020)
-     combined in quadrature with stellar activity jitter (Thesis Section 2.4 & Ch. 3).
+     combined in quadrature with stellar activity jitter (Thesis Section 2.4 & Ch. 3)
+     and an assumed 1 m/s instrumental term (a modelling choice of this project).
   4. Ground-based irregular observing cadence with seasonal visibility gaps.
   5. Lomb-Scargle periodogram recovery test (astropy.timeseries.LombScargle,
      Baluev FAP < 1e-3 and recovered period within +/-10% of true period).
 
-Usage:
+Usage (from the repository root):
     # Quick smoke test (offline synthetic NGPPS-like population)
-    python simulate.py --source synthetic --n-samples 500 --output data/sim_smoke.csv
+    python src/simulate.py --source synthetic --n-samples 500 --output data/sim_smoke.csv
 
-    # Full run with real DACE NGPPS CSV export (e.g., NG76 from dace.unige.ch)
-    python simulate.py --source csv --csv-path data/ng76.csv --n-samples 10000 --output data/sim_ng76.csv
+    # Full run with real DACE NGPPS CSV export (NG75)
+    python src/simulate.py --source csv --csv-path data/ng75.csv --n-samples 20000 --output data/sim_ng75.csv
 
     # Direct query via dace-query (if installed and configured)
-    python simulate.py --source dace --population ng76 --n-samples 10000 --output data/sim_ng76.csv
+    python src/simulate.py --source dace --population ng75 --n-samples 20000 --output data/sim_ng75.csv
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import time
 import warnings
 from pathlib import Path
@@ -61,15 +63,21 @@ AU_M = 1.495978707e11       # Astronomical unit [m]
 DAY_S = 86400.0             # Seconds per day
 
 # Thesis reference parameters
-MARVEL_RV_LIMIT_MS = 1.0    # MARVEL nominal RV detection limit [m/s] (Ch. 4 & 5)
-SNOWLINE_AU_SOLAR = 3.0     # Snowline reference distance for 1 M_sun [AU] (Sec. 5.4)
+MARVEL_RV_LIMIT_MS = 1.0      # MARVEL nominal RV detection limit [m/s] (Ch. 4 & 5)
+SNOWLINE_AU_SOLAR = 3.0       # Snowline reference distance for 1 M_sun [AU] (Sec. 5.4)
+IAU_MAX_PLANET_MASS_MJUP = 13.0  # IAU deuterium-burning upper mass limit for planets [M_Jup]
 
 # MARVEL photon-noise reference (Thesis Eq. 4.9, Fig. 6.2, Table 6.1; De Ridder et al. 2020)
 # For a solar-type star (Teff ~ 5700 K, 4 MARVEL telescopes), V = 10.0 at t_exp = 15 min
 # yields sigma_phot ~ 1.0 m/s, scaling as 10^(0.2 * (V - V_ref)) * (t_exp / t_ref)^(-1/2).
+# Modelling choice: a further 1.0 m/s instrumental calibration/stability term is added
+# in quadrature with photon noise and stellar activity jitter. MARVEL targets ~1 m/s RV
+# precision, but this project has not verified that the literature prescribes a separate
+# quadrature term of this size.
 MARVEL_V_REF = 10.0
 MARVEL_TEXP_REF_MIN = 15.0
 MARVEL_SIGMA_REF_MS = 1.0
+MARVEL_SIGMA_INST_MS = 1.0  # Assumed instrumental RV noise term [m/s]
 
 
 # ---------------------------------------------------------------------------
@@ -167,10 +175,19 @@ def marvel_photon_noise_ms(v_mag: np.ndarray, t_exp_min: np.ndarray) -> np.ndarr
 
 
 # ---------------------------------------------------------------------------
-# Day 1: NGPPS Population Loaders (CSV / DACE API / Calibrated Synthetic)
+# Day 1: NGPPS Population Loaders (CSV / DACE API / Heuristic Synthetic)
 # ---------------------------------------------------------------------------
-def _standardize_ngpps_dataframe(df: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
-    """Normalize column names and units from a DACE NGPPS export."""
+def _standardize_ngpps_dataframe(
+    df: pd.DataFrame,
+    rng: np.random.Generator,
+    min_mass_mearth: float = 1.0,
+    max_mass_mjup: float = IAU_MAX_PLANET_MASS_MJUP,
+) -> pd.DataFrame:
+    """Normalize column names, filter surviving bound planets, and standardize units."""
+    # Filter to surviving, valid bodies BEFORE extracting orbital elements (e.g., eccentricity)
+    # so ejected (status=2, e>=1), star-swallowed (status=3), and accreted (status<0) bodies
+    # never contaminate the population.
+    df = df.copy()
     col_map = {c.lower().strip(): c for c in df.columns}
 
     def _find_col(candidates):
@@ -178,6 +195,14 @@ def _standardize_ngpps_dataframe(df: pd.DataFrame, rng: np.random.Generator) -> 
             if cand in col_map:
                 return col_map[cand]
         return None
+
+    status_col = _find_col(["status"])
+    valid_col = _find_col(["valid"])
+    if status_col is not None:
+        df = df[pd.to_numeric(df[status_col], errors="coerce") == 0]
+    if valid_col is not None:
+        df = df[df[valid_col].astype(bool)]
+    df = df.reset_index(drop=True)
 
     mass_col = _find_col(["mass", "total_mass", "mass_mearth", "m_p", "planet_mass", "m"])
     sma_col = _find_col(["sma", "semi_major_axis", "sma_au", "a", "semimajoraxis"])
@@ -191,14 +216,33 @@ def _standardize_ngpps_dataframe(df: pd.DataFrame, rng: np.random.Generator) -> 
             f"CSV must contain planet mass and semi-major axis columns. Found: {list(df.columns)}"
         )
 
-    out = pd.DataFrame()
+    out = pd.DataFrame(index=df.index)
+
+    # Keep provenance IDs: train.py groups its splits by system_id to prevent leakage.
+    system_col = _find_col(["system_id"])
+    planet_col = _find_col(["planet_id"])
+    if system_col is None:
+        warnings.warn(
+            "No system_id column found; treating every planet as its own system. "
+            "Planets from the same system may then be split between train and test.",
+            RuntimeWarning,
+        )
+    out["system_id"] = df[system_col] if system_col is not None else np.arange(len(df))
+    out["planet_id"] = df[planet_col] if planet_col is not None else np.arange(len(df))
+
     out["mass_mearth"] = pd.to_numeric(df[mass_col], errors="coerce")
     out["sma_au"] = pd.to_numeric(df[sma_col], errors="coerce")
 
-    # Convert radius to R_Earth if provided in R_Jup (DACE Population Analysis often exports R_Jup)
+    # Convert radius to R_Earth if provided in R_Jup (DACE NGPPS exports total_radius in R_Jup).
+    # Using the 99th percentile cleanly separates R_Jup (~1-1.5) from R_Earth (~10-15)
+    # even when a population is dominated by small terrestrial planets.
     if rad_col is not None:
         rad_vals = pd.to_numeric(df[rad_col], errors="coerce")
-        if "jup" in rad_col.lower() or np.nanmedian(rad_vals) < 0.8:
+        valid_rad = rad_vals[rad_vals > 0].dropna()
+        is_rjup = ("jup" in rad_col.lower()) or (
+            len(valid_rad) > 0 and float(np.nanpercentile(valid_rad, 99)) < 3.0
+        )
+        if is_rjup:
             rad_vals = rad_vals * R_JUP_TO_EARTH
         out["radius_rearth"] = rad_vals
     else:
@@ -210,73 +254,126 @@ def _standardize_ngpps_dataframe(df: pd.DataFrame, rng: np.random.Generator) -> 
             np.where(m < 131.6, 0.808 * (m**0.589), 11.2 * (m / 317.8) ** -0.04),
         )
 
-    out["ecc"] = (
-        pd.to_numeric(df[ecc_col], errors="coerce").fillna(0.0).clip(0.0, 0.95)
-        if ecc_col is not None
-        else rng.beta(1.1, 8.0, size=len(out)).clip(0.0, 0.9)
-    )
-
-    # Isotropic orbital inclinations: cos(i) ~ U(0, 1) -> i in [0, pi/2]
-    if inc_col is not None:
-        inc_vals = pd.to_numeric(df[inc_col], errors="coerce")
-        if np.nanmax(inc_vals) > np.pi + 0.1:
-            inc_vals = np.deg2rad(inc_vals)
-        out["inc_rad"] = inc_vals.fillna(np.arccos(rng.uniform(0.0, 1.0, size=len(out))))
+    if ecc_col is not None:
+        out["ecc"] = pd.to_numeric(df[ecc_col], errors="coerce")
     else:
-        out["inc_rad"] = np.arccos(rng.uniform(0.0, 1.0, size=len(out)))
+        out["ecc"] = rng.beta(1.1, 8.0, size=len(out)).clip(0.0, 0.9)
+
+    # Always draw isotropic sky-plane orbital inclinations: cos(i) ~ U(0, 1) -> i in [0, pi/2].
+    # Note: Any `inc` column in NGPPS represents mutual inclination relative to the protoplanetary
+    # disk midplane (~0-5 deg), NOT the observer's line-of-sight inclination for RV sin(i).
+    _ = inc_col
+    out["inc_rad"] = np.arccos(rng.uniform(0.0, 1.0, size=len(out)))
 
     if omega_col is not None:
         om_vals = pd.to_numeric(df[omega_col], errors="coerce")
         if np.nanmax(om_vals) > 2.0 * np.pi + 0.1:
             om_vals = np.deg2rad(om_vals)
-        out["omega_rad"] = om_vals.fillna(rng.uniform(0.0, 2.0 * np.pi, size=len(out)))
+        random_omega = pd.Series(rng.uniform(0.0, 2.0 * np.pi, size=len(out)), index=om_vals.index)
+        out["omega_rad"] = om_vals.fillna(random_omega)
     else:
         out["omega_rad"] = rng.uniform(0.0, 2.0 * np.pi, size=len(out))
 
-    # Filter physical bounds (valid planets around 1 M_sun)
-    out = out.dropna(subset=["mass_mearth", "sma_au", "radius_rearth"])
-    out = out[(out["mass_mearth"] > 0.05) & (out["sma_au"] > 0.008) & (out["sma_au"] < 50.0)]
+    # Filter physical bounds (bound surviving planets around 1 M_sun;
+    # default 1 M_Earth <= M <= 13 M_Jup excludes unaccreted embryos and brown dwarfs)
+    out = out.dropna(subset=["mass_mearth", "sma_au", "radius_rearth", "ecc"])
+    mask = (
+        (out["mass_mearth"] >= min_mass_mearth)
+        & (out["sma_au"] > 0.008)
+        & (out["sma_au"] < 50.0)
+        & (out["ecc"] >= 0.0)
+        & (out["ecc"] < 0.99)
+    )
+    if max_mass_mjup is not None and max_mass_mjup > 0:
+        mask &= out["mass_mearth"] <= (max_mass_mjup * M_JUP_TO_EARTH)
+    out = out[mask]
     return out.reset_index(drop=True)
 
 
-def load_population_from_csv(csv_path: str, rng: np.random.Generator) -> pd.DataFrame:
+def load_population_from_csv(
+    csv_path: str,
+    rng: np.random.Generator,
+    min_mass_mearth: float = 1.0,
+    max_mass_mjup: float = IAU_MAX_PLANET_MASS_MJUP,
+) -> pd.DataFrame:
     """Load an NGPPS population exported from DACE (e.g., NG75 or NG76 CSV)."""
     path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"Population CSV not found: {path}")
     df = pd.read_csv(path)
-    return _standardize_ngpps_dataframe(df, rng)
+    return _standardize_ngpps_dataframe(
+        df, rng, min_mass_mearth=min_mass_mearth, max_mass_mjup=max_mass_mjup
+    )
 
 
-def load_population_from_dace(population_id: str, rng: np.random.Generator) -> pd.DataFrame:
-    """Query NGPPS population directly via dace-query."""
+def load_population_from_dace(
+    population_id: str,
+    rng: np.random.Generator,
+    snapshot_age: str = "5000000000",
+    save_raw_csv: Optional[str] = None,
+    min_mass_mearth: float = 1.0,
+    max_mass_mjup: float = IAU_MAX_PLANET_MASS_MJUP,
+) -> pd.DataFrame:
+    """
+    Query surviving planets from a DACE NGPPS population snapshot (default: 5 Gyr).
+
+    Requests `status` (0 = surviving, 2 = ejected, 3 = star-swallowed, <0 = accreted)
+    and real NGPPS `eccentricity` directly from DACE's snapshot endpoint.
+    """
     try:
         from dace_query.population import Population
     except ImportError as exc:
         raise ImportError(
             "dace-query is not installed. Install with `pip install dace-query` "
-            "or export NG76 as CSV from https://dace.unige.ch/populationAnalysis/?populationId=ng76 "
+            "or export NG75 as CSV from https://dace.unige.ch/populationAnalysis/?populationId=ng75 "
             "and pass --source csv --csv-path <file>."
         ) from exc
 
-    raw = Population.query_database(
-        filters={"population_id": {"contains": [population_id.lower()]}},
+    pop_id = population_id.upper()
+    cols = [
+        "system_id",
+        "planet_id",
+        "total_mass",
+        "total_radius",
+        "semi_major_axis",
+        "eccentricity",
+        "status",
+    ]
+    raw = Population.get_snapshots(
+        population_id=pop_id,
+        years=str(snapshot_age),
+        columns=cols,
         output_format="pandas",
     )
     if raw is None or len(raw) == 0:
         raise RuntimeError(
-            f"No rows returned from DACE for population_id={population_id}. "
+            f"No rows returned from DACE for population_id={pop_id} at age={snapshot_age} yr. "
             "Try exporting the CSV from the DACE web interface instead."
         )
-    return _standardize_ngpps_dataframe(raw, rng)
+
+    # Filter to surviving, valid planets (status == 0 & valid == True)
+    mask = pd.to_numeric(raw["status"], errors="coerce") == 0
+    if "valid" in raw.columns:
+        mask &= raw["valid"].astype(bool)
+    raw = raw.loc[mask].reset_index(drop=True)
+
+    if save_raw_csv:
+        raw_path = Path(save_raw_csv)
+        raw_path.parent.mkdir(parents=True, exist_ok=True)
+        raw.to_csv(raw_path, index=False)
+        print(f"Cached surviving DACE {pop_id} snapshot ({len(raw):,} rows) -> {raw_path.resolve()}")
+    return _standardize_ngpps_dataframe(
+        raw, rng, min_mass_mearth=min_mass_mearth, max_mass_mjup=max_mass_mjup
+    )
 
 
 def generate_synthetic_ngpps_population(n_planets: int, rng: np.random.Generator) -> pd.DataFrame:
     """
-    Generate a calibrated synthetic solar-mass NGPPS-like population for offline
-    testing and reproducibility (matching Thesis Ch. 5 distributions: Fig. 5.3-5.9).
+    Generate a heuristic synthetic solar-mass NGPPS-like population for offline
+    smoke testing only. It has not been fitted to or validated against NGPPS or the
+    thesis distributions, so do not use it for scientific results.
 
-    Class fractions approximate the Bern Generation III (NG75/NG76) yield:
+    Hand-chosen class sampling fractions:
       - Terrestrials (r < 1.8 R_E): ~62%
       - Sub-Neptunes (1.8 <= r < 4 R_E): ~26%
       - Neptunes (4 <= r < 6 R_E): ~7%
@@ -348,6 +445,8 @@ def generate_synthetic_ngpps_population(n_planets: int, rng: np.random.Generator
 
     return pd.DataFrame(
         {
+            "system_id": np.arange(n_planets),
+            "planet_id": np.zeros(n_planets, dtype=int),
             "mass_mearth": mass,
             "radius_rearth": radius,
             "sma_au": sma,
@@ -409,8 +508,10 @@ def run_single_injection_recovery(
     Run one synthetic Keplerian RV injection-recovery test.
 
     A planet is labeled `recovered = 1` iff:
-      1. Peak Lomb-Scargle power has Baluev FAP < fap_threshold, AND
-      2. Peak period is within +/- period_tol (10%) of the true orbital period.
+      1. Peak is strictly interior to the searched frequency grid (rejects unresolved trends),
+      2. Actual observing baseline covers at least one full orbital period (actual_baseline >= P),
+      3. Peak Lomb-Scargle power has Baluev FAP < fap_threshold over [min_freq, max_freq], AND
+      4. Peak period is within +/- period_tol (10%) of the true orbital period.
     """
     rng = np.random.default_rng(seed)
 
@@ -421,8 +522,9 @@ def run_single_injection_recovery(
     n_obs = int(row["n_obs"])
     t_baseline = float(row["t_baseline_days"])
     sigma_phot = float(row["sigma_phot_ms"])
+    sigma_inst = float(row.get("sigma_inst_ms", MARVEL_SIGMA_INST_MS))
     sigma_jit = float(row["sigma_jit_ms"])
-    sigma_tot = float(np.hypot(sigma_phot, sigma_jit))
+    sigma_tot = float(np.sqrt(sigma_phot**2 + sigma_inst**2 + sigma_jit**2))
 
     # 1. Generate timestamps & Keplerian signal
     t_days = generate_observing_timestamps(n_obs, t_baseline, rng)
@@ -431,13 +533,13 @@ def run_single_injection_recovery(
 
     rv_true = keplerian_rv_timeseries(t_days, k_ms, p_true, ecc, omega_rad, m0_rad)
     rv_obs = rv_true + rng.normal(0.0, sigma_tot, size=n_obs)
-    dy = np.full(n_obs, sigma_phot, dtype=float)
+    dy = np.full(n_obs, np.hypot(sigma_phot, sigma_inst), dtype=float)
 
     # 2. Frequency grid: from 1 / (2 * baseline) up to 2.0 d^-1 (0.5 d period)
     min_freq = 1.0 / max(2.0 * actual_baseline, 10.0)
     max_freq = 2.0
 
-    # 3. Lomb-Scargle periodogram
+    # 3. Lomb-Scargle periodogram (explicitly pass [min_freq, max_freq] to Baluev FAP)
     if HAS_ASTROPY:
         ls = LombScargle(t_days, rv_obs, dy=dy)
         freqs, power = ls.autopower(
@@ -449,7 +551,15 @@ def run_single_injection_recovery(
         best_idx = int(np.argmax(power))
         max_power = float(power[best_idx])
         p_peak = float(1.0 / freqs[best_idx])
-        fap = float(ls.false_alarm_probability(max_power, method="baluev"))
+        fap = float(
+            ls.false_alarm_probability(
+                max_power,
+                method="baluev",
+                minimum_frequency=min_freq,
+                maximum_frequency=max_freq,
+                samples_per_peak=5,
+            )
+        )
     else:
         # Fallback when astropy is unavailable (e.g. lightweight CI/sandbox test)
         n_freq = max(int(5.0 * actual_baseline * (max_freq - min_freq)), 500)
@@ -465,8 +575,15 @@ def run_single_injection_recovery(
         fap_single = (1.0 - max_power) ** max(0.5 * (n_obs - 3), 1.0)
         fap = float(min(1.0, 1.0 - (1.0 - fap_single) ** n_indep))
 
+    is_interior_peak = int(0 < best_idx < (len(freqs) - 1))
+    has_full_orbit = actual_baseline >= p_true
     rel_period_err = abs(p_peak - p_true) / p_true
-    recovered = int((fap < fap_threshold) and (rel_period_err < period_tol))
+    recovered = int(
+        bool(is_interior_peak)
+        and has_full_orbit
+        and (fap < fap_threshold)
+        and (rel_period_err < period_tol)
+    )
 
     return {
         "actual_baseline_days": actual_baseline,
@@ -474,8 +591,14 @@ def run_single_injection_recovery(
         "ls_fap": fap,
         "p_peak_days": p_peak,
         "rel_period_err": rel_period_err,
+        "is_interior_peak": is_interior_peak,
         "recovered": recovered,
     }
+
+
+def spawn_seed_streams(seed: int) -> Tuple[np.random.SeedSequence, ...]:
+    """Independent random streams for (population loading, trial sampling, per-trial noise)."""
+    return tuple(np.random.SeedSequence(seed).spawn(3))
 
 
 def build_simulation_dataset(
@@ -485,16 +608,23 @@ def build_simulation_dataset(
     n_jobs: int = -1,
     fap_threshold: float = 1e-3,
     period_tol: float = 0.10,
+    max_baseline_days: float = 3650.0,
 ) -> pd.DataFrame:
     """
     Pair NGPPS planets with realistic MARVEL observing strategies and run
     parallelized injection-recovery simulations.
     """
-    rng = np.random.default_rng(seed)
+    _, sampling_seq, trial_seq = spawn_seed_streams(seed)
+    rng = np.random.default_rng(sampling_seq)
 
     # Sample planets from population (with replacement if n_samples > len(pop_df))
     idx = rng.choice(len(pop_df), size=n_samples, replace=(n_samples > len(pop_df)))
     df = pop_df.iloc[idx].reset_index(drop=True).copy()
+
+    # Draw independent isotropic sky viewing geometry per trial so resampled copies
+    # of a planet explore distinct (inc_rad, omega_rad) orientations.
+    df["inc_rad"] = np.arccos(rng.uniform(0.0, 1.0, size=n_samples))
+    df["omega_rad"] = rng.uniform(0.0, 2.0 * np.pi, size=n_samples)
 
     # Derived orbital & thesis quantities (M_star = 1.0 M_sun)
     df["m_star_msun"] = 1.0
@@ -510,13 +640,18 @@ def build_simulation_dataset(
     df["v_mag"] = rng.uniform(6.0, 12.0, size=n_samples)
     df["t_exp_min"] = rng.uniform(5.0, 30.0, size=n_samples)
     df["sigma_phot_ms"] = marvel_photon_noise_ms(df["v_mag"], df["t_exp_min"])
+    df["sigma_inst_ms"] = MARVEL_SIGMA_INST_MS
     # Stellar jitter: 0.5 m/s (quiet G/K dwarfs) up to 30 m/s (young/active stars, Ch. 3)
     df["sigma_jit_ms"] = 10.0 ** rng.uniform(np.log10(0.5), np.log10(30.0), size=n_samples)
-    df["sigma_tot_ms"] = np.hypot(df["sigma_phot_ms"], df["sigma_jit_ms"])
+    df["sigma_tot_ms"] = np.sqrt(
+        df["sigma_phot_ms"] ** 2 + df["sigma_inst_ms"] ** 2 + df["sigma_jit_ms"] ** 2
+    )
 
-    # Cadence: 15 to 200 observations over 30 to 2000 days (~5.5 years)
+    # Cadence: 15 to 200 observations over 30 to max_baseline_days (default 3650 d = 10 yr)
     df["n_obs"] = np.round(10.0 ** rng.uniform(np.log10(15), np.log10(200), size=n_samples)).astype(int)
-    df["t_baseline_days"] = 10.0 ** rng.uniform(np.log10(30.0), np.log10(2000.0), size=n_samples)
+    df["t_baseline_days"] = 10.0 ** rng.uniform(
+        np.log10(30.0), np.log10(max_baseline_days), size=n_samples
+    )
 
     # Classical baselines & physics-informed summary features for train.py
     df["thesis_detectable"] = (df["k_ms"] > MARVEL_RV_LIMIT_MS).astype(int)
@@ -531,7 +666,7 @@ def build_simulation_dataset(
         )
 
     # Deterministic per-sample child seeds
-    child_seeds = np.random.SeedSequence(seed).spawn(n_samples)
+    child_seeds = trial_seq.spawn(n_samples)
     int_seeds = [int(s.generate_state(1)[0]) for s in child_seeds]
     records = df.to_dict(orient="records")
 
@@ -574,6 +709,17 @@ def print_summary(df: pd.DataFrame, elapsed: float) -> None:
     print("=" * 68)
 
 
+def _portable_path(path_str: Optional[str]) -> Optional[str]:
+    """Path relative to the working directory (or bare filename) so metadata leaks no local paths."""
+    if path_str is None:
+        return None
+    path = Path(path_str).resolve()
+    try:
+        return path.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="MARVEL RV Injection-Recovery Simulator")
     parser.add_argument(
@@ -583,7 +729,37 @@ def parse_args() -> argparse.Namespace:
         help="Planet population source (default: synthetic for instant smoke-testing).",
     )
     parser.add_argument("--csv-path", type=str, default=None, help="Path to DACE NGPPS CSV export.")
-    parser.add_argument("--population", type=str, default="ng76", help="DACE NGPPS model ID (e.g., ng75, ng76).")
+    parser.add_argument("--population", type=str, default="ng75", help="DACE NGPPS model ID (default: ng75).")
+    parser.add_argument(
+        "--snapshot-age",
+        type=str,
+        default="5000000000",
+        help="DACE snapshot age in years (default: 5000000000 = 5 Gyr).",
+    )
+    parser.add_argument(
+        "--save-raw-csv",
+        type=str,
+        default=None,
+        help="Optional path to cache the raw DACE snapshot CSV for offline reuse.",
+    )
+    parser.add_argument(
+        "--min-mass",
+        type=float,
+        default=1.0,
+        help="Minimum planet mass [M_Earth] to include (default: 1.0, standard NGPPS planet cutoff).",
+    )
+    parser.add_argument(
+        "--max-mass-mjup",
+        type=float,
+        default=IAU_MAX_PLANET_MASS_MJUP,
+        help="Maximum planet mass [M_Jup] (default: 13.0, IAU deuterium-burning limit; <=0 disables).",
+    )
+    parser.add_argument(
+        "--max-baseline-days",
+        type=float,
+        default=3650.0,
+        help="Maximum survey observing baseline [days] (default: 3650 = 10 yr).",
+    )
     parser.add_argument("--n-samples", type=int, default=10000, help="Number of injection-recovery trials.")
     parser.add_argument("--seed", type=int, default=42, help="Master random seed.")
     parser.add_argument("--n-jobs", type=int, default=-1, help="Parallel worker processes (-1 = all cores).")
@@ -595,14 +771,26 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    rng = np.random.default_rng(args.seed)
+    rng = np.random.default_rng(spawn_seed_streams(args.seed)[0])
 
     if args.source == "csv":
         if not args.csv_path:
             raise ValueError("--csv-path is required when --source csv is selected.")
-        pop_df = load_population_from_csv(args.csv_path, rng)
+        pop_df = load_population_from_csv(
+            args.csv_path,
+            rng,
+            min_mass_mearth=args.min_mass,
+            max_mass_mjup=args.max_mass_mjup,
+        )
     elif args.source == "dace":
-        pop_df = load_population_from_dace(args.population, rng)
+        pop_df = load_population_from_dace(
+            args.population,
+            rng,
+            snapshot_age=args.snapshot_age,
+            save_raw_csv=args.save_raw_csv,
+            min_mass_mearth=args.min_mass,
+            max_mass_mjup=args.max_mass_mjup,
+        )
     else:
         pop_df = generate_synthetic_ngpps_population(max(args.n_samples, 5000), rng)
 
@@ -614,8 +802,10 @@ def main() -> None:
         n_jobs=args.n_jobs,
         fap_threshold=args.fap_threshold,
         period_tol=args.period_tol,
+        max_baseline_days=args.max_baseline_days,
     )
     elapsed = time.perf_counter() - t0
+    sim_wall_seconds = float(sim_df.attrs.get("sim_wall_seconds", elapsed))
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -624,8 +814,37 @@ def main() -> None:
     else:
         sim_df.to_csv(out_path, index=False)
 
-    print_summary(sim_df, elapsed)
-    print(f"Saved dataset -> {out_path.resolve()}")
+    # Save timing & run metadata sidecar for downstream speedup calculations in train.py
+    snow = sim_df[sim_df["is_snowline"] == 1]
+    meta = {
+        "source": args.source,
+        "population": args.population.upper() if args.source == "dace" else _portable_path(args.csv_path),
+        "snapshot_age_yr": args.snapshot_age if args.source == "dace" else None,
+        "min_mass_mearth": float(args.min_mass),
+        "max_mass_mjup": float(args.max_mass_mjup),
+        "max_baseline_days": float(args.max_baseline_days),
+        "n_population_planets": int(len(pop_df)),
+        "n_samples": int(len(sim_df)),
+        "seed": int(args.seed),
+        "n_jobs": int(args.n_jobs),
+        "fap_threshold": float(args.fap_threshold),
+        "period_tol": float(args.period_tol),
+        "periodogram_engine": "astropy.timeseries.LombScargle" if HAS_ASTROPY else "scipy.signal.lombscargle",
+        "sim_wall_seconds": sim_wall_seconds,
+        "total_wall_seconds": float(elapsed),
+        "ms_per_trial": 1000.0 * sim_wall_seconds / max(len(sim_df), 1),
+        "overall_thesis_yield_pct": float(100.0 * sim_df["thesis_detectable"].mean()),
+        "overall_sim_yield_pct": float(100.0 * sim_df["recovered"].mean()),
+        "snowline_fraction_pct": float(100.0 * sim_df["is_snowline"].mean()),
+        "snowline_thesis_yield_pct": float(100.0 * snow["thesis_detectable"].mean()) if len(snow) else None,
+        "snowline_sim_yield_pct": float(100.0 * snow["recovered"].mean()) if len(snow) else None,
+    }
+    meta_path = out_path.with_name(f"{out_path.stem}_meta.json")
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    print_summary(sim_df, sim_wall_seconds)
+    print(f"Saved dataset  -> {out_path.resolve()}")
+    print(f"Saved metadata -> {meta_path.resolve()}")
 
 
 if __name__ == "__main__":

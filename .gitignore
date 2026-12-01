@@ -7,3 +7,7 @@ data/*.parquet
 docs/
 GEMINI.md
 .DS_Store
+models/*
+!models/metrics.json
+data/*
+!data/sim_ng75_meta.json
