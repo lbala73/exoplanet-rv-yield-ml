@@ -1,0 +1,435 @@
+{
+  "detectability": {
+    "trials_inside_axes": 19536,
+    "cells_shown": 103,
+    "mean_abs_cell_difference": 0.011198512557749497,
+    "max_abs_cell_difference": 0.08313807835138624,
+    "snowline_trials": 3013,
+    "snowline_detections": 1
+  },
+  "examples": [
+    {
+      "label": "Clearly found",
+      "row_index": 10146,
+      "system_id": 497,
+      "planet_id": 1,
+      "planet_class": "Jovian",
+      "simulated_chance_over_2000_repeats": 1.0,
+      "n_candidates": 72,
+      "ls_fap": 3.441812184921986e-18,
+      "recovered": 1,
+      "emulator_probability": 0.8994258379221762
+    },
+    {
+      "label": "Barely found",
+      "row_index": 12808,
+      "system_id": 225,
+      "planet_id": 46,
+      "planet_class": "Jovian",
+      "simulated_chance_over_2000_repeats": 0.395,
+      "n_candidates": 1,
+      "ls_fap": 0.0001641882067026488,
+      "recovered": 1,
+      "emulator_probability": 0.4626784647471977
+    },
+    {
+      "label": "Missed",
+      "row_index": 4419,
+      "system_id": 384,
+      "planet_id": 36,
+      "planet_class": "Neptune",
+      "simulated_chance_over_2000_repeats": 0.0675,
+      "n_candidates": 112,
+      "ls_fap": 0.16933563172932883,
+      "recovered": 0,
+      "emulator_probability": 0.049251537732302585
+    }
+  ],
+  "shap_mean_abs": {
+    "snr_analytic": 1.2466978746978803,
+    "phase_coverage": 0.45409126439963704,
+    "k_ms": 0.27086963068488057,
+    "n_obs": 0.1543760948447855,
+    "sma_au": 0.10670121438171516,
+    "sigma_tot_ms": 0.0842415265783172,
+    "mass_mearth": 0.06968589978115426,
+    "sigma_jit_ms": 0.053202390903983605,
+    "t_baseline_days": 0.05123764798054026,
+    "ecc": 0.04698307837550247,
+    "sigma_phot_ms": 0.03686759518828422,
+    "inc_rad": 0.036312699325881784,
+    "omega_rad": 0.03484924063816715,
+    "period_days": 0.03194293470303387,
+    "t_exp_min": 0.03120215470770027,
+    "radius_rearth": 0.030608143504911495,
+    "v_mag": 0.02314375105043241
+  },
+  "completeness": {
+    "draws_per_fine_cell_max": 300,
+    "fresh_simulations": 15074,
+    "check_cells": 67,
+    "median_trials_per_check_cell": 250.0,
+    "mean_abs_cell_difference": 0.007549025749902719,
+    "max_abs_cell_difference": 0.04490101581199052,
+    "typical_binomial_noise_in_a_cell": 0.008535726879285936,
+    "overall_simulated_fraction": 0.18860289239750563,
+    "overall_emulator_fraction": 0.190725721053767,
+    "max_probability_on_shown_map": 0.8412247656853495
+  },
+  "strategy": {
+    "planets_per_grid_point": 1500,
+    "check_points": 18,
+    "mean_abs_difference_pct_points": 0.36989579543008255,
+    "max_abs_difference_pct_points": 2.0252201096678135,
+    "max_map_yield_pct": 17.989534290204585,
+    "long_baseline_check": [
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 200,
+        "baseline_d": 800.0,
+        "sim_pct": 17.191062471500228,
+        "emu_pct": 16.41382457428748,
+        "approx_1se_pct": 0.19279318801081108
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 200,
+        "baseline_d": 1800.0,
+        "sim_pct": 17.73825809393525,
+        "emu_pct": 15.698418355600536,
+        "approx_1se_pct": 0.1903269250646227
+      }
+    ],
+    "checks": [
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 25,
+        "baseline_d": 90.0,
+        "sim_pct": 3.733333333333334,
+        "emu_pct": 3.2301524953265313
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 60,
+        "baseline_d": 90.0,
+        "sim_pct": 8.866666666666667,
+        "emu_pct": 9.359767261297515
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 140,
+        "baseline_d": 90.0,
+        "sim_pct": 13.533333333333333,
+        "emu_pct": 12.737210953397474
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 25,
+        "baseline_d": 365.0,
+        "sim_pct": 4.733333333333333,
+        "emu_pct": 4.286661695701172
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 60,
+        "baseline_d": 365.0,
+        "sim_pct": 10.666666666666668,
+        "emu_pct": 10.737854919574124
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 140,
+        "baseline_d": 365.0,
+        "sim_pct": 14.933333333333335,
+        "emu_pct": 14.379512704852864
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 25,
+        "baseline_d": 1800.0,
+        "sim_pct": 6.466666666666667,
+        "emu_pct": 5.927764865709702
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 60,
+        "baseline_d": 1800.0,
+        "sim_pct": 11.733333333333333,
+        "emu_pct": 11.443587138340499
+      },
+      {
+        "jitter_ms": 1.0,
+        "n_obs": 140,
+        "baseline_d": 1800.0,
+        "sim_pct": 17.266666666666666,
+        "emu_pct": 15.241446556998852
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 25,
+        "baseline_d": 90.0,
+        "sim_pct": 0.26666666666666666,
+        "emu_pct": 0.3716318346859699
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 60,
+        "baseline_d": 90.0,
+        "sim_pct": 0.6666666666666667,
+        "emu_pct": 0.8330983349751572
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 140,
+        "baseline_d": 90.0,
+        "sim_pct": 1.6666666666666667,
+        "emu_pct": 1.6884486314296225
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 25,
+        "baseline_d": 365.0,
+        "sim_pct": 1.2666666666666666,
+        "emu_pct": 1.2699373107968084
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 60,
+        "baseline_d": 365.0,
+        "sim_pct": 2.1333333333333333,
+        "emu_pct": 2.0694124209584395
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 140,
+        "baseline_d": 365.0,
+        "sim_pct": 2.7333333333333334,
+        "emu_pct": 3.010361206130957
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 25,
+        "baseline_d": 1800.0,
+        "sim_pct": 2.7333333333333334,
+        "emu_pct": 2.773639222664084
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 60,
+        "baseline_d": 1800.0,
+        "sim_pct": 3.8,
+        "emu_pct": 3.801246093581248
+      },
+      {
+        "jitter_ms": 10.0,
+        "n_obs": 140,
+        "baseline_d": 1800.0,
+        "sim_pct": 4.933333333333334,
+        "emu_pct": 4.672111666108465
+      }
+    ]
+  },
+  "planet_classes": {
+    "Terrestrial": {
+      "planets": 2020,
+      "trials": 6207,
+      "detections": 85,
+      "found_pct_rule_sim_emu": [
+        9.537618817464153,
+        1.3694216207507652,
+        1.359667804543908
+      ],
+      "ci_low": [
+        7.94447147757475,
+        0.9842607368313581,
+        1.044976755983825
+      ],
+      "ci_high": [
+        11.167153798583163,
+        1.7854461892661668,
+        1.7339891354014318
+      ],
+      "median_mass_mearth": 1.6435057,
+      "median_period_days": 47.00284848932479,
+      "orbits_under_100d": {
+        "trials": 3970,
+        "sim_found_pct": 2.141057934508816,
+        "median_mass_mearth": 1.8241882982324,
+        "median_period_days": 17.58698691052392,
+        "median_k_ms": 0.3612862197550045
+      }
+    },
+    "Sub-Neptune": {
+      "planets": 2783,
+      "trials": 8463,
+      "detections": 415,
+      "found_pct_rule_sim_emu": [
+        18.941273779983458,
+        4.903698452085549,
+        4.924823887717149
+      ],
+      "ci_low": [
+        16.80504172216085,
+        4.173007687471291,
+        4.203970556858465
+      ],
+      "ci_high": [
+        21.03130332064575,
+        5.673867877342157,
+        5.657806791348342
+      ],
+      "median_mass_mearth": 2.685663901835073,
+      "median_period_days": 553.6303954128466,
+      "orbits_under_100d": {
+        "trials": 2104,
+        "sim_found_pct": 19.581749049429657,
+        "median_mass_mearth": 7.057562362201924,
+        "median_period_days": 5.929483332936576,
+        "median_k_ms": 1.9865484976162533
+      }
+    },
+    "Neptune": {
+      "planets": 1265,
+      "trials": 3793,
+      "detections": 46,
+      "found_pct_rule_sim_emu": [
+        8.17295017136831,
+        1.2127603480094913,
+        1.1432126018195616
+      ],
+      "ci_low": [
+        6.715243180666766,
+        0.8177101296161284,
+        0.8184797321230837
+      ],
+      "ci_high": [
+        9.759478599537136,
+        1.685555734320938,
+        1.5670833577545231
+      ],
+      "median_mass_mearth": 4.089041849616459,
+      "median_period_days": 260.6438906235983,
+      "orbits_under_100d": {
+        "trials": 772,
+        "sim_found_pct": 5.829015544041451,
+        "median_mass_mearth": 5.342970830395368,
+        "median_period_days": 45.369725303108204,
+        "median_k_ms": 0.7695328095382497
+      }
+    },
+    "Jovian": {
+      "planets": 511,
+      "trials": 1537,
+      "detections": 384,
+      "found_pct_rule_sim_emu": [
+        75.92713077423552,
+        24.98373454782043,
+        25.114306724374792
+      ],
+      "ci_low": [
+        71.41766335918821,
+        21.82406517782517,
+        22.088748856863003
+      ],
+      "ci_high": [
+        80.29230678568865,
+        28.001024327784894,
+        27.917879070267546
+      ],
+      "median_mass_mearth": 82.43510231331307,
+      "median_period_days": 193.92865186217125,
+      "orbits_under_100d": {
+        "trials": 499,
+        "sim_found_pct": 27.054108216432866,
+        "median_mass_mearth": 11.143008115977636,
+        "median_period_days": 36.61814227900909,
+        "median_k_ms": 1.6636399161374198
+      }
+    }
+  },
+  "calibration_bin_edges": [
+    0.0,
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    0.9,
+    1.0
+  ],
+  "calibration_bin_counts": {
+    "id": {
+      "logreg_gated": [
+        18522,
+        379,
+        269,
+        188,
+        159,
+        483
+      ],
+      "gbdt": [
+        18748,
+        151,
+        171,
+        184,
+        176,
+        570
+      ]
+    },
+    "ood_jitter": {
+      "logreg_gated": [
+        8497,
+        42,
+        25,
+        24,
+        16,
+        109
+      ],
+      "gbdt": [
+        8501,
+        26,
+        23,
+        34,
+        30,
+        99
+      ]
+    },
+    "ood_period": {
+      "logreg_gated": [
+        8413,
+        5,
+        2,
+        3,
+        8,
+        111
+      ],
+      "gbdt": [
+        8420,
+        3,
+        8,
+        17,
+        26,
+        68
+      ]
+    }
+  },
+  "shap_share_pct": {
+    "snr_analytic": 45.12095349317463,
+    "phase_coverage": 16.43464005070043,
+    "k_ms": 9.803414489503071,
+    "n_obs": 5.587237082310337,
+    "sma_au": 3.861770064338437,
+    "sigma_tot_ms": 3.048900684021313,
+    "mass_mearth": 2.522098021477309,
+    "sigma_jit_ms": 1.9255207331496247,
+    "t_baseline_days": 1.8544120260009784,
+    "ecc": 1.7004290593348117,
+    "sigma_phot_ms": 1.3343257269118929,
+    "inc_rad": 1.3142427293315186,
+    "omega_rad": 1.261276687816804,
+    "period_days": 1.1560905817059992,
+    "t_exp_min": 1.1292799964018239,
+    "radius_rearth": 1.107781321863735,
+    "v_mag": 0.8376272519572843
+  },
+  "shap_trials": 3999
+}

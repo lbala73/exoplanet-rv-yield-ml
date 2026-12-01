@@ -498,6 +498,41 @@ def generate_observing_timestamps(
     return t
 
 
+def trial_seeds(trial_seq: np.random.SeedSequence, n_samples: int) -> list:
+    """Per-trial integer seeds; row i of a dataset is reproduced by seed i."""
+    return [int(s.generate_state(1)[0]) for s in trial_seq.spawn(n_samples)]
+
+
+def synthesize_rv_observation(row: Dict[str, float], seed: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return (timestamps [d], noisy RVs [m/s], periodogram weights dy [m/s]) for one trial."""
+    rng = np.random.default_rng(seed)
+    n_obs = int(row["n_obs"])
+    sigma_phot = float(row["sigma_phot_ms"])
+    sigma_inst = float(row.get("sigma_inst_ms", MARVEL_SIGMA_INST_MS))
+    sigma_jit = float(row["sigma_jit_ms"])
+    sigma_tot = float(np.sqrt(sigma_phot**2 + sigma_inst**2 + sigma_jit**2))
+
+    t_days = generate_observing_timestamps(n_obs, float(row["t_baseline_days"]), rng)
+    m0_rad = float(rng.uniform(0.0, 2.0 * np.pi))
+    rv_true = keplerian_rv_timeseries(
+        t_days,
+        float(row["k_ms"]),
+        float(row["period_days"]),
+        float(row["ecc"]),
+        float(row["omega_rad"]),
+        m0_rad,
+    )
+    rv_obs = rv_true + rng.normal(0.0, sigma_tot, size=n_obs)
+    dy = np.full(n_obs, np.hypot(sigma_phot, sigma_inst), dtype=float)
+    return t_days, rv_obs, dy
+
+
+def search_frequency_range(t_days: np.ndarray) -> Tuple[float, float]:
+    """Searched band [1/d]: from 1 / (2 * observed baseline) up to 2.0 (0.5 d period)."""
+    actual_baseline = float(t_days[-1] - t_days[0])
+    return 1.0 / max(2.0 * actual_baseline, 10.0), 2.0
+
+
 def run_single_injection_recovery(
     row: Dict[str, float],
     seed: int,
@@ -513,31 +548,15 @@ def run_single_injection_recovery(
       3. Peak Lomb-Scargle power has Baluev FAP < fap_threshold over [min_freq, max_freq], AND
       4. Peak period is within +/- period_tol (10%) of the true orbital period.
     """
-    rng = np.random.default_rng(seed)
-
-    k_ms = float(row["k_ms"])
     p_true = float(row["period_days"])
-    ecc = float(row["ecc"])
-    omega_rad = float(row["omega_rad"])
     n_obs = int(row["n_obs"])
-    t_baseline = float(row["t_baseline_days"])
-    sigma_phot = float(row["sigma_phot_ms"])
-    sigma_inst = float(row.get("sigma_inst_ms", MARVEL_SIGMA_INST_MS))
-    sigma_jit = float(row["sigma_jit_ms"])
-    sigma_tot = float(np.sqrt(sigma_phot**2 + sigma_inst**2 + sigma_jit**2))
 
-    # 1. Generate timestamps & Keplerian signal
-    t_days = generate_observing_timestamps(n_obs, t_baseline, rng)
+    # 1. Generate timestamps & noisy Keplerian signal
+    t_days, rv_obs, dy = synthesize_rv_observation(row, seed)
     actual_baseline = float(t_days[-1] - t_days[0])
-    m0_rad = float(rng.uniform(0.0, 2.0 * np.pi))
 
-    rv_true = keplerian_rv_timeseries(t_days, k_ms, p_true, ecc, omega_rad, m0_rad)
-    rv_obs = rv_true + rng.normal(0.0, sigma_tot, size=n_obs)
-    dy = np.full(n_obs, np.hypot(sigma_phot, sigma_inst), dtype=float)
-
-    # 2. Frequency grid: from 1 / (2 * baseline) up to 2.0 d^-1 (0.5 d period)
-    min_freq = 1.0 / max(2.0 * actual_baseline, 10.0)
-    max_freq = 2.0
+    # 2. Frequency search range
+    min_freq, max_freq = search_frequency_range(t_days)
 
     # 3. Lomb-Scargle periodogram (explicitly pass [min_freq, max_freq] to Baluev FAP)
     if HAS_ASTROPY:
@@ -666,8 +685,7 @@ def build_simulation_dataset(
         )
 
     # Deterministic per-sample child seeds
-    child_seeds = trial_seq.spawn(n_samples)
-    int_seeds = [int(s.generate_state(1)[0]) for s in child_seeds]
+    int_seeds = trial_seeds(trial_seq, n_samples)
     records = df.to_dict(orient="records")
 
     t0 = time.perf_counter()
@@ -746,7 +764,8 @@ def parse_args() -> argparse.Namespace:
         "--min-mass",
         type=float,
         default=1.0,
-        help="Minimum planet mass [M_Earth] to include (default: 1.0, standard NGPPS planet cutoff).",
+        help="Minimum planet mass [M_Earth] to include (default: 1.0; a project choice that drops embryos "
+        "and smaller bodies).",
     )
     parser.add_argument(
         "--max-mass-mjup",
